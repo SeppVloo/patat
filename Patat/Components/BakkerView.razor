@@ -37,6 +37,10 @@
         {
             <p class="pt-muted">Alle bevestigde bestellingen zijn klaar. Controleer nog de @pendingCount onbevestigde reservering(en) voordat je afsluit.</p>
         }
+        else if (SessionReminderOrder is { } reminderOrder && DateTime.UtcNow - reminderOrder.Time >= TimeSpan.FromMinutes(30))
+        {
+            <p class="pt-ok">⏰ De bestelling van @reminderOrder.Person staat al een halfuur open. Klaar met eten? Sluit de sessie af met de knop hieronder; je hoeft Start niet te gebruiken.</p>
+        }
         <div class="pt-batches">
             @foreach (var b in plan)
             {
@@ -106,7 +110,7 @@
                 <span class="pt-total">@(n)× <SnackIcon Snack="s" Size="20" /> @s?.Name</span>
             }
         </div>
-        <button class="pt-btn big" @onclick="Finish">@(AllBatchesDone && PendingCount == 0 ? "🍽 Sessie afsluiten" : "🍽 Nieuwe ronde (bestellingen wissen)")</button>
+        <button class="pt-btn big" @onclick="Finish">🍽 Sessie afsluiten / nieuwe ronde</button>
     </div>
 }
 
@@ -140,6 +144,7 @@
 	[Parameter] public Func<Task> Changed { get; set; } = () => Task.CompletedTask;
 
 	private int PendingCount => Engine.State.Orders.Count(o => !o.Confirmed);
+	private Order? SessionReminderOrder => Engine.State.Orders.Where(o => o.Confirmed).OrderBy(o => o.Time).FirstOrDefault();
 	private bool AllBatchesDone
 	{
 		get
