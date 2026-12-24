@@ -14,7 +14,29 @@
     else
     {
         var plan = Engine.Plan();
-        <p class="pt-muted">@plan.Count mandje(s), samen ongeveer @plan.Sum(b => b.Minutes) minuten met één frituurpan. Langste eerst, zodat de rest nog warm is.</p>
+        var confirmedCount = Engine.State.Orders.Count(o => o.Confirmed);
+        var pendingCount = PendingCount;
+        var allDone = AllBatchesDone;
+        @if (confirmedCount == 0)
+        {
+            <p class="pt-muted">Nog geen bevestigde bestellingen. De open bestelling(en) reserveren wel voorraad.</p>
+        }
+        else
+        {
+            <p class="pt-muted">@plan.Count mandje(s), samen ongeveer @plan.Sum(b => b.Minutes) minuten met één frituurpan. Langste eerst, zodat de rest nog warm is.</p>
+        }
+        @if (pendingCount > 0)
+        {
+            <p class="pt-muted">⏳ @pendingCount bestelling(en) wachten op bevestiging; ze tellen nog niet mee bij het bakken.</p>
+        }
+        @if (allDone && pendingCount == 0)
+        {
+            <p class="pt-ok">🎉 Alles gebakken! Sluit de sessie af met <b>Sessie afsluiten</b>.</p>
+        }
+        else if (allDone)
+        {
+            <p class="pt-muted">Alle bevestigde bestellingen zijn klaar. Controleer nog de @pendingCount onbevestigde reservering(en) voordat je afsluit.</p>
+        }
         <div class="pt-batches">
             @foreach (var b in plan)
             {
@@ -60,6 +82,7 @@
             {
                 <li>
                     <b>@o.Person</b>
+                    <small class="pt-muted">@(o.Confirmed ? "✅ Bevestigd" : "⏳ Wacht op bevestiging (voorraad gereserveerd)")</small>
                     <span class="pt-items">
                         @foreach (var (id, n) in o.Items)
                         {
@@ -75,15 +98,15 @@
                 </li>
             }
         </ul>
-        <h3>Totaal</h3>
+        <h3>Totaal te bakken</h3>
         <div class="pt-totals">
-            @foreach (var (id, n) in Engine.Totals())
+            @foreach (var (id, n) in Engine.Totals(confirmedOnly: true))
             {
                 var s = Engine.Find(id);
                 <span class="pt-total">@(n)× <SnackIcon Snack="s" Size="20" /> @s?.Name</span>
             }
         </div>
-        <button class="pt-btn big" @onclick="Finish">🍽 Nieuwe ronde (bestellingen wissen)</button>
+        <button class="pt-btn big" @onclick="Finish">@(AllBatchesDone && PendingCount == 0 ? "🍽 Sessie afsluiten" : "🍽 Nieuwe ronde (bestellingen wissen)")</button>
     </div>
 }
 
@@ -115,6 +138,16 @@
 @code {
 	[Parameter, EditorRequired] public PatatEngine Engine { get; set; } = default!;
 	[Parameter] public Func<Task> Changed { get; set; } = () => Task.CompletedTask;
+
+	private int PendingCount => Engine.State.Orders.Count(o => !o.Confirmed);
+	private bool AllBatchesDone
+	{
+		get
+		{
+			var plan = Engine.Plan();
+			return plan.Count > 0 && plan.All(b => Engine.State.Batches.FirstOrDefault(s => s.Key == b.Key)?.Done == true);
+		}
+	}
 
 	private static readonly System.Globalization.CultureInfo Nl = new("nl-NL");
 	private Timer? _timer;
@@ -175,7 +208,16 @@
 	private Task Done(Batch b) { b.Done = true; return Changed(); }
 	private Task Reset(Batch b) { _rang.Remove(b.Key); b.Done = false; b.StartedUtc = null; return Changed(); }
 	private async Task Cancel(string person) { if (!await JS.InvokeAsync<bool>("confirm", $"Bestelling van {person} verwijderen?")) return; Engine.Cancel(person); await Changed(); }
-	private async Task Finish() { if (!await JS.InvokeAsync<bool>("confirm", "Nieuwe ronde starten? De bestellingen gaan naar de geschiedenis.")) return; Engine.Finish(); await Changed(); }
+	private async Task Finish()
+	{
+		var pendingCount = Engine.State.Orders.Count(o => !o.Confirmed);
+		var prompt = pendingCount == 0
+			? "Sessie afsluiten en een nieuwe ronde starten? De bestellingen gaan naar de geschiedenis."
+			: $"Sessie afsluiten en een nieuwe ronde starten? Bevestigde bestellingen gaan naar de geschiedenis; {pendingCount} onbevestigde reservering(en) gaan terug naar de voorraad.";
+		if (!await JS.InvokeAsync<bool>("confirm", prompt)) return;
+		Engine.Finish();
+		await Changed();
+	}
 
 	public void Dispose()
 	{

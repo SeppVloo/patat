@@ -26,9 +26,9 @@
 
 ## Regels
 - Eén bestelling per persoon (naam, hoofdletterongevoelig); opnieuw bestellen vervangt de vorige.
-- Voorraad wordt bij bestellen meteen gereserveerd (afgetrokken) en bij annuleren teruggegeven. Meer bestellen dan voorraad kan niet (UI begrenst, engine weigert). Elke +/− wordt na 0,7 s automatisch doorgegeven (terug naar 0 = annuleren), zodat iedereen de voorraad direct ziet afnemen; *Bestelling doorgeven* blijft als bevestiging.
+- Voorraad wordt bij bestellen meteen gereserveerd (afgetrokken) en bij annuleren teruggegeven. Meer bestellen dan voorraad kan niet (UI begrenst, engine weigert). Elke +/− wordt na 300 ms automatisch als niet-bevestigde reservering doorgegeven (terug naar 0 = annuleren), zodat niemand dezelfde voorraad kan bestellen. *Bestelling bevestigen* markeert de reservering als klaar; alleen bevestigde bestellingen tellen mee voor het bak-overzicht. Bestellingen uit oude opslag zijn al bevestigd.
 - Bestellen kan alleen als `Open` aan staat (schakelaar op het bak-scherm).
-- **Nieuwe ronde** wist bestellingen, mandjes en weigeringen en verhoogt `Round`; voorraad blijft zoals hij is. Bestellingen dragen hun rondenummer; bestellingen uit een vorige ronde worden niet meer verstuurd of geaccepteerd en ieders formulier begint weer op 0.
+- **Nieuwe ronde** wist bestellingen, mandjes en weigeringen en verhoogt `Round`; bevestigde bestellingen blijven als verbruikt van de voorraad af, onbevestigde reserveringen gaan terug naar de voorraad. Bestellingen dragen hun rondenummer; bestellingen uit een vorige ronde worden niet meer verstuurd of geaccepteerd en ieders formulier begint weer op 0. Als alle bevestigde mandjes klaar zijn, herinnert de bakkerweergave aan afsluiten; dit gebeurt nooit automatisch.
 - Elke snack heeft **stuks per pak** (`PackSize`, standaard 1). Op het voorraadscherm kiest de bakker bij **Pak +** een bekende verpakking (de pakaantallen van gekoppelde streepjescodes, anders `PackSize`) of *ander aantal…*; de handmatige *+ pak*-knop en het veld *per pak* zijn vervallen.
 - **Gezinscode wijzigen:** de bakker kan in ⚙ een nieuwe gezinscode invullen. Met *meenemen* (standaard aan) wordt de huidige state onder de nieuwe code opgeslagen en bij de eerste databaseverbinding geüpload (vervangt wat daar stond); zonder vinkje wordt de state van de nieuwe code geladen.
 - **Gezinscode sluiten:** bij wijzigen met *meenemen* wordt de oude familie in Firebase gewist en gemarkeerd als `closed`; apparaten met de oude code stoppen en vragen om de nieuwe code (die nergens wordt getoond, de code werkt als wachtwoord). Gesloten families worden nooit opnieuw aangemaakt.
@@ -93,6 +93,7 @@
 - **Info-popup:** maximaal één open; foto/Nutri-Score opgehaald voor oudere codes; groter gemaakt (tekst ~1.1rem, foto 96px, grotere i-knop).
 - **iPad/Safari 16:** publiceren zonder WASM exception handling (wasm-tools workload in de deploy-workflow).
 - **Bakker per gezinscode:** iedereen met de code kan bakker worden; geen standaardlijst publiceren zonder eigen kopie (geen dataverlies).
-- **Bestellen live:** +/− wordt direct doorgegeven, iedereen ziet de voorraad meteen afnemen.
+- **Bestellen live:** +/− reserveert direct voorraad zodat niemand tegelijk hetzelfde laatste product bestelt.
 - **Database als kern:** bestellen werkt zonder online snackbakker via Firebase-transacties; Trystero alleen voor snelheid/terugval; undo alleen voor eigen bakker-wijzigingen.
 - **Sneller en gelikter:** snelle start via cache, direct laatst bekende voorraad, snellere +/−, bijna-op-markering, *zelfde als vorige keer*, frituurstatus met piep voor bestellers, animaties en grotere touchknoppen.
+- **Sessies afsluiten:** na het afvinken van alle bevestigde mandjes verschijnt een herinnering met een duidelijke afsluitknop; afsluiten vraagt altijd bevestiging en legt uit dat onbevestigde reserveringen teruggaan naar de voorraad.

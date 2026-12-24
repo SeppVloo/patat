@@ -46,6 +46,8 @@ public class Order
     public string Stamp { get; set; } = "";
     /// <summary>Round in which the order was made.</summary>
     public int Round { get; set; }
+    /// <summary>Whether the person has finished the order; defaults to true for existing saved orders.</summary>
+    public bool Confirmed { get; set; } = true;
     public DateTime Time { get; set; } = DateTime.UtcNow;
 }
 
@@ -247,7 +249,7 @@ public class PatatEngine
     {
         foreach (var o in other.Orders.Where(o => !State.Orders.Any(m => m.Stamp == o.Stamp)))
         {
-            var copy = new Order { Person = o.Person, Items = new(o.Items), Note = o.Note, Stamp = o.Stamp, Round = o.Round };
+            var copy = new Order { Person = o.Person, Items = new(o.Items), Note = o.Note, Stamp = o.Stamp, Round = o.Round, Confirmed = o.Confirmed };
             if (PlaceOrder(copy) is { } err) State.Rejected[o.Stamp] = err;
         }
     }
@@ -261,15 +263,17 @@ public class PatatEngine
         State.Orders.Remove(old);
     }
 
-    /// <summary>New round: orders are cleared, stock stays as it is (already used).</summary>
+    /// <summary>New round: confirmed orders are saved to history; unconfirmed reservations are returned.</summary>
     public void Finish()
     {
-        if (State.Orders.Count > 0)
+        var confirmed = State.Orders.Where(o => o.Confirmed).ToList();
+        if (confirmed.Count > 0)
             State.History.Add(new Round
             {
-                Orders = [.. State.Orders],
+                Orders = confirmed,
                 Names = State.Snacks.ToDictionary(s => s.Id, s => s.Name),
             });
+        foreach (var order in State.Orders.Where(o => !o.Confirmed).ToList()) Cancel(order.Person);
         PruneHistory();
         State.Orders.Clear();
         State.Batches.Clear();
@@ -277,10 +281,10 @@ public class PatatEngine
         State.Round++;
     }
 
-    public Dictionary<string, int> Totals()
+    public Dictionary<string, int> Totals(bool confirmedOnly = false)
     {
         var t = new Dictionary<string, int>();
-        foreach (var o in State.Orders)
+        foreach (var o in State.Orders.Where(o => !confirmedOnly || o.Confirmed))
             foreach (var (id, n) in o.Items)
                 t[id] = t.GetValueOrDefault(id) + n;
         return t;
@@ -294,7 +298,7 @@ public class PatatEngine
     /// <summary>Batches for the fryer: snacks of the same group together, longest batch first.</summary>
     public List<PlannedBatch> Plan()
     {
-        var totals = Totals();
+        var totals = Totals(confirmedOnly: true);
         return State.Snacks
             .Where(s => totals.GetValueOrDefault(s.Id) > 0)
             .GroupBy(GroupKey)

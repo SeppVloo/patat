@@ -115,7 +115,7 @@
                 }
                 <label>Opmerking (saus, extra zout…) <input class="pt-input" @bind="_note" maxlength="80" /></label>
                 <div class="pt-row">
-                    <button class="pt-btn big" @onclick="() => SendOrder()" disabled="@(!_engine.State.Open || _draft.Values.Sum() == 0)">✅ Bestelling doorgeven</button>
+                    <button class="pt-btn big" @onclick="() => SendOrder(confirmed: true)" disabled="@(!_engine.State.Open || _draft.Values.Sum() == 0 || IsConfirmedOrder || _pending is not null || _pendingCancel)">@(IsConfirmedOrder ? "✅ Bestelling bevestigd" : "✅ Bestelling bevestigen")</button>
                     @if (_engine.OrderOf(_name) is not null)
                     {
                         <button class="pt-btn ghost" @onclick="CancelOrder">Annuleren</button>
@@ -127,7 +127,14 @@
                 }
                 else if (_engine.OrderOf(_name) is { } mine)
                 {
-                    <p class="pt-ok">👍 De snackbakker heeft je bestelling: @Describe(mine)</p>
+                    @if (mine.Confirmed)
+                    {
+                        <p class="pt-ok">👍 Je bestelling is bevestigd: @Describe(mine)</p>
+                    }
+                    else
+                    {
+                        <p class="pt-muted">⏳ Je bestelling reserveert voorraad. Bevestig als je klaar bent: @Describe(mine)</p>
+                    }
                     @switch (FryStatus(mine))
                     {
                         case "ready": <p class="pt-fry ready">🎉 Je eten is klaar!</p> break;
@@ -225,6 +232,7 @@
     /// <summary>Where the own order is in the fryer: "busy", "ready" or "" (not started).</summary>
     private string FryStatus(Order mine)
     {
+        if (!mine.Confirmed) return "";
         var keys = mine.Items.Keys.Select(_engine.Find).OfType<Snack>().Select(PatatEngine.GroupKey).Distinct().ToList();
         var batches = keys.Select(k => _engine.State.Batches.FirstOrDefault(b => b.Key == k)).ToList();
         if (keys.Count > 0 && batches.All(b => b?.Done == true)) return "ready";
@@ -363,23 +371,24 @@
         var cts = _autoSend = new CancellationTokenSource();
         try { await Task.Delay(300, cts.Token); } catch (TaskCanceledException) { return; }
         if (!_engine.State.Open) return;
-        if (_draft.Values.Sum() > 0) await SendOrder(silent: true);
+        if (_draft.Values.Sum() > 0) await SendOrder(confirmed: false, silent: true);
         else if (_engine.OrderOf(_name) is not null || _pending is not null) await Withdraw();
         StateHasChanged();
     }
 
     private void Show(string? msg, bool error = false) => (_msg, _msgError) = (msg, error);
 
-    private async Task SendOrder(bool silent = false)
+    private async Task SendOrder(bool confirmed, bool silent = false)
     {
         _autoSend?.Cancel();
-        var order = new Order { Person = _name, Items = new(_draft), Note = _note.Trim(), Stamp = Guid.NewGuid().ToString("N"), Round = _engine.State.Round };
+        var order = new Order { Person = _name, Items = new(_draft), Note = _note.Trim(), Stamp = Guid.NewGuid().ToString("N"), Round = _engine.State.Round, Confirmed = confirmed };
         _draftTouched = false;
-        if (await Mutate(new { type = "order", json = System.Text.Json.JsonSerializer.Serialize(order, PatatEngine.Json) }, silent)) return;
+        var successMessage = confirmed ? "👍 Bestelling bevestigd!" : "⏳ Bestelling gereserveerd; bevestig als je klaar bent.";
+        if (await Mutate(new { type = "order", json = System.Text.Json.JsonSerializer.Serialize(order, PatatEngine.Json) }, silent, successMessage)) return;
         if (_bakker)
         {
             var err = _engine.PlaceOrder(order);
-            if (!silent || err is not null) Show(err ?? "👍 Bestelling staat erin!", err is not null);
+            if (!silent || err is not null) Show(err ?? successMessage, err is not null);
             await Publish();
             return;
         }
@@ -417,7 +426,7 @@
 
     /// <summary>The database is leading: write the change straight into the shared state (no baker needed).
     /// Returns false when the database is not reachable, so the caller falls back to the baker/peers.</summary>
-    private async Task<bool> Mutate(object op, bool silent = false)
+    private async Task<bool> Mutate(object op, bool silent = false, string successMessage = "👍 Bestelling staat erin!")
     {
         if (!_dbOn || !_dbSeen || _db is null) return false;
         var res = await JsGet<string?>(_db, "mutate", System.Text.Json.JsonSerializer.Serialize(op));
@@ -430,7 +439,7 @@
         await SavePending();
         if (!string.IsNullOrEmpty(state)) await TakeCloudState(state);
         if (!string.IsNullOrEmpty(error)) Show("❌ " + error, true);
-        else if (!silent) Show("👍 Bestelling staat erin!");
+        else if (!silent) Show(successMessage);
         StateHasChanged();
         return true;
     }
@@ -630,6 +639,11 @@
         await JsVoid(_db, "done", key);
     }
 
+    private bool IsConfirmedOrder => _engine.OrderOf(_name) is { Confirmed: true } order
+        && order.Note == _note.Trim()
+        && order.Items.Count == _draft.Count
+        && order.Items.All(kv => _draft.GetValueOrDefault(kv.Key) == kv.Value);
+
     private string Describe(Order o) => string.Join(", ", o.Items.Select(kv => $"{kv.Value}× {_engine.Find(kv.Key)?.Name}"))
         + (string.IsNullOrEmpty(o.Note) ? "" : $" ({o.Note})");
 
@@ -676,7 +690,7 @@
             }
             else if (_engine.OrderOf(_name)?.Stamp == _pending.Stamp)
             {
-                Show("👍 Bestelling ontvangen door de snackbakker!");
+                Show(_pending.Confirmed ? "👍 Bestelling bevestigd door de snackbakker!" : "⏳ Bestelling gereserveerd; bevestig als je klaar bent.");
                 _pending = null;
             }
             else await SendPending();
@@ -703,7 +717,7 @@
         }
         var err = _engine.PlaceOrder(order);
         if (err is not null) _engine.State.Rejected[order.Stamp] = err;
-        else Show($"🔔 Nieuwe bestelling van {order.Person}");
+        else Show(order.Confirmed ? $"🔔 Bestelling van {order.Person} bevestigd" : $"🔔 {order.Person} reserveert snacks");
         await Publish();
     }
 
