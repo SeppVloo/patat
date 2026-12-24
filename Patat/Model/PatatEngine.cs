@@ -270,9 +270,7 @@ public class PatatEngine
     public void FinishBakeTurn()
     {
         var totals = Totals(confirmedOnly: true);
-        var toBake = totals.ToDictionary(
-            pair => pair.Key,
-            pair => Math.Clamp(State.BakeCounts.GetValueOrDefault(pair.Key, pair.Value), 0, pair.Value));
+        var toBake = totals.Keys.ToDictionary(id => id, BakeCount);
         var bakedOrders = new List<Order>();
 
         foreach (var order in State.Orders.Where(o => o.Confirmed).OrderBy(o => o.Time))
@@ -324,15 +322,13 @@ public class PatatEngine
     public int BakeCount(string snackId)
     {
         var total = Totals(confirmedOnly: true).GetValueOrDefault(snackId);
-        return Math.Clamp(State.BakeCounts.GetValueOrDefault(snackId, total), 0, total);
+        return State.BakeCounts.GetValueOrDefault(snackId, total) == 0 ? 0 : total;
     }
 
-    public void SetBakeCount(string snackId, int count)
+    public void SetBakeThisTurn(string snackId, bool bake)
     {
-        var total = Totals(confirmedOnly: true).GetValueOrDefault(snackId);
-        count = Math.Clamp(count, 0, total);
-        if (count == total) State.BakeCounts.Remove(snackId);
-        else State.BakeCounts[snackId] = count;
+        if (bake) State.BakeCounts.Remove(snackId);
+        else State.BakeCounts[snackId] = 0;
     }
 
     public Dictionary<string, int> Totals(bool confirmedOnly = false)

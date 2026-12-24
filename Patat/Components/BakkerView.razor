@@ -53,10 +53,9 @@
                     <ul class="pt-batch-items">
                         @foreach (var (s, n) in b.Items)
                         {
-                            var bake = Engine.BakeCount(s.Id);
                             <li>
                                 <span><b>@n×</b> <SnackIcon Snack="s" Size="22" /> @s.Name</span>
-                                <label>Nu bakken <input class="pt-input num pt-bake-count" type="number" min="0" max="@n" value="@bake" aria-label="Nu bakken: @s.Name" @onchange="e => SetBakeCount(s.Id, e.Value)" /> st.</label>
+                                <label class="pt-skip-snack"><input type="checkbox" checked="@(Engine.BakeCount(s.Id) == 0)" aria-label="Sla @s.Name deze bakbeurt over" @onchange="e => SetBakeThisTurn(s.Id, e.Value)" /> Deze soort overslaan</label>
                             </li>
                         }
                     </ul>
@@ -118,7 +117,7 @@
                 <span class="pt-total">@(n)× <SnackIcon Snack="s" Size="20" /> @s?.Name</span>
             }
         </div>
-        <p class="pt-muted">Deze bakbeurt: @BakeCount stuks · hierna klaar: @RemainingCount stuks. Pas per snack aan hoeveel er nu in de frituur past.</p>
+        <p class="pt-muted">Nu bakken: @BakeCount stuks · bewaren voor later: @RemainingCount stuks. Vink een soort aan om die helemaal over te slaan.</p>
         <button class="pt-btn big" @onclick="Finish">🍽 Bakbeurt afronden / rest bewaren</button>
     </div>
 }
@@ -228,11 +227,11 @@
 	private Task Done(Batch b) { b.Done = true; return Changed(); }
 	private Task Reset(Batch b) { _rang.Remove(b.Key); b.Done = false; b.StartedUtc = null; return Changed(); }
 	private async Task Cancel(string person) { if (!await JS.InvokeAsync<bool>("confirm", $"Bestelling van {person} verwijderen?")) return; Engine.Cancel(person); await Changed(); }
-	private async Task SetBakeCount(string snackId, object? value)
+	private async Task SetBakeThisTurn(string snackId, object? value)
 	{
-		if (int.TryParse(value?.ToString(), out var count))
+		if (value is bool skip)
 		{
-			Engine.SetBakeCount(snackId, count);
+			Engine.SetBakeThisTurn(snackId, !skip);
 			await Changed();
 		}
 	}
