@@ -55,7 +55,7 @@
                         {
                             <li>
                                 <span><b>@n×</b> <SnackIcon Snack="s" Size="22" /> @s.Name</span>
-                                <label class="pt-skip-snack"><input type="checkbox" checked="@(Engine.BakeCount(s.Id) == 0)" aria-label="Sla @s.Name deze bakbeurt over" @onchange="e => SetBakeThisTurn(s.Id, e.Value)" /> Deze soort overslaan</label>
+                                <label class="pt-skip-snack" title="Deze soort overslaan"><input type="checkbox" checked="@(Engine.BakeCount(s.Id) == 0)" aria-label="Sla @s.Name deze bakbeurt over" @onchange="e => SetBakeThisTurn(s.Id, e.Value)" /></label>
                             </li>
                         }
                     </ul>

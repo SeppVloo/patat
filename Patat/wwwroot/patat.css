@@ -80,8 +80,8 @@
 .pt-batch ul.pt-batch-items { display: grid; gap: 6px; padding: 0; list-style: none; }
 .pt-batch-items li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .pt-batch-items li > span { display: flex; align-items: center; gap: 4px; }
-.pt-batch-items .pt-skip-snack { display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: .8rem; color: var(--pt-muted); cursor: pointer; }
-.pt-skip-snack input { margin: 0; accent-color: var(--pt-primary); }
+.pt-batch-items .pt-skip-snack { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; margin: 0; cursor: pointer; }
+.pt-skip-snack input { width: 16px; height: 16px; margin: 0; accent-color: var(--pt-primary); }
 .pt-batch.busy { border-left-color: var(--pt-primary); }
 .pt-batch.ready { border-left-color: var(--pt-danger); animation: pt-blink 1s infinite; }
 .pt-batch.done { border-left-color: var(--pt-ok); opacity: .7; }
