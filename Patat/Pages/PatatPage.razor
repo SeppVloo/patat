@@ -50,11 +50,11 @@
     else
     {
         <div class="pt-tabs">
-            <a class="pt-tab @(CurrentTab == "" ? "active" : "")" href="./">🛒 Bestellen</a>
+            <NavLink class="pt-tab" href="/" Match="NavLinkMatch.All">🛒 Bestellen</NavLink>
             @if (_bakker)
             {
-                <a class="pt-tab @(CurrentTab == "bakker" ? "active" : "")" href="bakker">👨‍🍳 Bakken</a>
-                <a class="pt-tab @(CurrentTab == "voorraad" ? "active" : "")" href="voorraad">📦 Voorraad</a>
+                <NavLink class="pt-tab" href="/bakker">👨‍🍳 Bakken</NavLink>
+                <NavLink class="pt-tab" href="/voorraad">📦 Voorraad</NavLink>
             }
             <button class="pt-tab small" @onclick="OpenSetup">⚙ @_name@(_bakker ? " (bakker)" : "")</button>
         </div>

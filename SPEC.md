@@ -10,7 +10,7 @@
 ## Architectuur
 - Eigen repo/solution (`Patat.slnx`), standalone **Blazor WebAssembly**-app `Patat/Patat.csproj` (.NET 11). `App.razor`, `MainLayout.razor`, `Program.cs`, `wwwroot/index.html` (laadt `patat.css`). Paden in `Patat/` hieronder.
 - `Model/PatatEngine.cs`: pure logica, geen UI. `PatatState` = snacks (met `Barcodes`), bestellingen, mandjes (batches), `Open`, `Round`, `Version`, `Rejected`, `History`.
-- `Pages/PatatPage.razor`: instellen, bestellen, tabs, JS-interop en synchronisatie.
+- `Pages/PatatPage.razor`: instellen, bestellen, tabs, JS-interop en synchronisatie. Interne tabnavigatie gebruikt Blazor `NavLink` om de volledige app niet opnieuw te laden.
 - `Components/BakkerView.razor`, `Components/VoorraadView.razor`, `Components/Scanner.razor` (streepjescodes), `Components/SnackInfo.razor` (productinfo bij bestellen), `Components/Help.razor` (❓ Hoe werkt het?).
 - `wwwroot/patat.js`: Trystero (MQTT-strategie, net als Pong) + localStorage. `wwwroot/patat-db.js`: Firebase. `wwwroot/patat-scan.js`: camera-scanner + Open Food Facts. `wwwroot/patat-boot.js`: toont opstartfouten.
 - `wwwroot/patat.css`: alle stijlen met prefix `pt-`.
@@ -97,3 +97,4 @@
 - **Database als kern:** bestellen werkt zonder online snackbakker via Firebase-transacties; Trystero alleen voor snelheid/terugval; undo alleen voor eigen bakker-wijzigingen.
 - **Sneller en gelikter:** snelle start via cache, direct laatst bekende voorraad, snellere +/−, bijna-op-markering, *zelfde als vorige keer*, frituurstatus met piep voor bestellers, animaties en grotere touchknoppen.
 - **Sessies afsluiten:** na het afvinken van alle bevestigde mandjes verschijnt een herinnering. Ook zonder timers verschijnt na 30 minuten met open bevestigde bestellingen een waarschuwing; de knop *Sessie afsluiten / nieuwe ronde* blijft altijd zichtbaar en afsluiten vraagt bevestiging.
+- **App hervatten:** interne tabwissels gebruiken Blazor-navigatie en starten WebAssembly niet opnieuw. Mobiele besturingssystemen kunnen een lang geschorste app alsnog uit geheugen verwijderen; lokale state en service-worker-cache maken opnieuw openen sneller en herstellen data.
