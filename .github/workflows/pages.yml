@@ -29,7 +29,7 @@ jobs:
         run: dotnet workload install wasm-tools
 
       - name: Publish
-        run: dotnet publish Patat/Patat.csproj -c Release -o out -p:WasmEnableExceptionHandling=false -p:WasmBuildNative=true
+        run: dotnet publish Patat/Patat.csproj -c Release -o out -p:WasmEnableExceptionHandling=false -p:WasmBuildNative=true -p:IncludeSourceRevisionInInformationalVersion=false -p:InformationalVersion=1.0.${{ github.run_number }}+${{ github.sha }}
 
       # GitHub Pages serves the site from /<repo-name>/, unless a custom domain (CNAME) is used: then from /.
       - name: Set base href

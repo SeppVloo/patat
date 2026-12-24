@@ -2,6 +2,7 @@
 @page "/{Tab}"
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@using System.Reflection
 
 <PageTitle>Patat bestellen</PageTitle>
 
@@ -88,7 +89,16 @@
         {
             <div class="pt-card">
                 <h2>Wat wil je, @OrderPersonLabel?</h2>
-                <label>Bestel voor <input class="pt-input" @bind="_orderFor" @bind:event="onchange" @bind:after="SelectOrderPerson" placeholder="Je naam of die van een gezinslid" maxlength="20" disabled="@(_pending is not null || _pendingCancel)" /></label>
+                <details class="pt-order-for">
+                    <summary>👤 Bestel voor: <b>@OrderPersonLabel</b></summary>
+                    <label>Naam kiezen of invullen <input class="pt-input" @bind="_orderFor" @bind:event="onchange" @bind:after="SelectOrderPerson" placeholder="Je naam of die van een gezinslid" maxlength="20" disabled="@(_pending is not null || _pendingCancel)" /></label>
+                    <div class="pt-row">
+                        @foreach (var person in OrderNames)
+                        {
+                            <button class="pt-btn ghost small" @onclick="() => ChooseOrderPerson(person)" disabled="@(_pending is not null || _pendingCancel)" aria-pressed="@string.Equals(_orderFor, person, StringComparison.OrdinalIgnoreCase)">@person</button>
+                        }
+                    </div>
+                </details>
                 @if (!_engine.State.Open)
                 {
                     <p class="pt-msg error">🔒 De bestellingen zijn gesloten.</p>
@@ -146,13 +156,18 @@
             <Help />
         }
     }
+    <footer class="pt-build" aria-label="Buildinformatie">
+        <span>v@BuildVersion</span>
+        <span>Git @BuildGitRevision</span>
+        <span>@BuildStatus</span>
+    </footer>
 </div>
 
 @code {
     [Parameter] public string? Tab { get; set; }
 
     private const string KeyName = "patat.name", KeyCode = "patat.code", KeyBakker = "patat.bakker",
-        KeyState = "patat.state", KeyPending = "patat.pending";
+        KeyState = "patat.state", KeyPending = "patat.pending", KeyOrderNames = "patat.orderNames";
 
     private readonly PatatEngine _engine = new();
     private IJSObjectReference? _js, _db;
@@ -208,8 +223,34 @@
     private sealed record OnlineUser(string Name, bool Baker);
     private Order? _pending;
     private Dictionary<string, int> _draft = [];
+    private List<string> _orderNames = [];
+
+    private static string BuildInformationalVersion =>
+        typeof(PatatPage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(PatatPage).Assembly.GetName().Version?.ToString()
+        ?? "onbekend";
+    private static string BuildVersion => BuildInformationalVersion.Split('+', 2)[0];
+    private static string BuildGitRevision
+    {
+        get
+        {
+            var separator = BuildInformationalVersion.IndexOf('+');
+            if (separator < 0) return "lokaal";
+            var revision = BuildInformationalVersion[(separator + 1)..];
+            return revision.Length >= 7 && revision.Take(7).All(Uri.IsHexDigit) ? revision[..7] : "onbekend";
+        }
+    }
+    private static string BuildStatus => BuildGitRevision == "lokaal" ? "lokale build" : "✓ build geslaagd";
 
     private string CurrentTab => (Tab ?? "").ToLowerInvariant();
+    private string OrderNamesKey => KeyOrderNames + "." + _code.Trim().ToLowerInvariant();
+    private IEnumerable<string> OrderNames => new[] { _name }
+        .Concat(_online.Select(person => person.Name))
+        .Concat(_orderNames)
+        .Concat(_engine.State.Orders.OrderByDescending(o => o.Time).Select(o => o.Person))
+        .Concat(_engine.State.History.OrderByDescending(r => r.Time).SelectMany(r => r.Orders.OrderByDescending(o => o.Time).Select(o => o.Person)))
+        .Where(name => !string.IsNullOrWhiteSpace(name))
+        .Distinct(StringComparer.OrdinalIgnoreCase);
     private string OrderPersonLabel => string.IsNullOrWhiteSpace(_orderFor) ? "iemand" : _orderFor;
     private bool CanOrderFor => !string.IsNullOrWhiteSpace(_orderFor);
     private string StateKey => KeyState + "." + _code.Trim().ToLowerInvariant();
@@ -232,13 +273,57 @@
         _ = AutoSend();
     }
 
-    private void SelectOrderPerson()
+    private async Task SelectOrderPerson()
     {
         _autoSend?.Cancel();
         _orderFor = _orderFor.Trim();
         _draftTouched = false;
         LoadDraft();
+        RememberOrderPerson(_orderFor);
+        await SaveOrderNames();
     }
+
+    private async Task ChooseOrderPerson(string person)
+    {
+        _autoSend?.Cancel();
+        _orderFor = person;
+        _draftTouched = false;
+        LoadDraft();
+        RememberOrderPerson(person);
+        await SaveOrderNames();
+        StateHasChanged();
+    }
+
+    private void RememberOrderPerson(string person)
+    {
+        person = person.Trim();
+        if (person.Length == 0) return;
+        _orderNames.RemoveAll(name => string.Equals(name, person, StringComparison.OrdinalIgnoreCase));
+        _orderNames.Insert(0, person);
+        if (_orderNames.Count > 20) _orderNames.RemoveRange(20, _orderNames.Count - 20);
+    }
+
+    private async Task LoadOrderNames()
+    {
+        _orderNames = [];
+        var json = await JsGet<string?>(_js, "load", OrderNamesKey);
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                _orderNames = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json, PatatEngine.Json) ?? [];
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                Console.WriteLine($"Opgeslagen bestelnamen konden niet gelezen worden: {ex.Message}");
+            }
+        }
+        RememberOrderPerson(_name);
+        await SaveOrderNames();
+    }
+
+    private Task SaveOrderNames() =>
+        JsVoid(_js, "save", OrderNamesKey, System.Text.Json.JsonSerializer.Serialize(_orderNames, PatatEngine.Json));
 
     /// <summary>Where the own order is in the fryer: "busy", "ready" or "" (not started).</summary>
     private string FryStatus(Order mine)
@@ -269,6 +354,7 @@
         _name = await JsGet<string?>(_js, "load", KeyName) ?? "";
         _orderFor = _name;
         _code = await JsGet<string?>(_js, "load", KeyCode) ?? "";
+        await LoadOrderNames();
         _bakker = await JsGet<string?>(_js, "load", KeyBakker) == "1";
         (_nameInput, _codeInput, _bakkerInput) = (_name, _code, _bakker);
         // Non-bakers show the last known stock right away; the cloud/peers update it shortly after.
@@ -336,6 +422,7 @@
         if (move is not null) await JsVoid(_db, "closeFamily", oldCode);
         (_name, _code, _bakker) = (_nameInput.Trim(), _codeInput.Trim(), _bakkerInput);
         _orderFor = _name;
+        await LoadOrderNames();
         if (move is not null)
         {
             await JsVoid(_js, "save", StateKey, move);
