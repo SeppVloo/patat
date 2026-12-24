@@ -103,7 +103,7 @@
     private int _pack = 1;
 
     private async Task<IJSObjectReference> Js() =>
-        _js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./patat-scan.js?v=3");
+        _js ??= await JS.InvokeAsync<IJSObjectReference>("import", "./patat-scan.js?v=4");
 
     private async Task Start()
     {

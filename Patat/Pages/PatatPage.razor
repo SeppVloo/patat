@@ -486,7 +486,7 @@
     {
         _autoSend?.Cancel();
         if (!CanOrderFor) { Show("Vul in voor wie je bestelt.", true); return; }
-        var order = new Order { Person = _orderFor.Trim(), Items = new(_draft), Note = _note.Trim(), Stamp = Guid.NewGuid().ToString("N"), Round = _engine.State.Round, Confirmed = confirmed };
+        var order = new Order { Person = _orderFor.Trim(), OrderedBy = _name.Trim(), Items = new(_draft), Note = _note.Trim(), Stamp = Guid.NewGuid().ToString("N"), Round = _engine.State.Round, Confirmed = confirmed };
         _draftTouched = false;
         var successMessage = confirmed ? "👍 Bestelling bevestigd!" : "⏳ Bestelling gereserveerd; bevestig als je klaar bent.";
         if (await Mutate(new { type = "order", json = System.Text.Json.JsonSerializer.Serialize(order, PatatEngine.Json) }, silent, successMessage)) return;

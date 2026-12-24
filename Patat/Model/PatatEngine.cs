@@ -40,6 +40,7 @@ public class Barcode
 public class Order
 {
     public string Person { get; set; } = "";
+    public string OrderedBy { get; set; } = "";
     public Dictionary<string, int> Items { get; set; } = [];
     public string Note { get; set; } = "";
     /// <summary>Unique per submit, so a client can see its latest version has arrived.</summary>
@@ -249,7 +250,7 @@ public class PatatEngine
     {
         foreach (var o in other.Orders.Where(o => !State.Orders.Any(m => m.Stamp == o.Stamp)))
         {
-            var copy = new Order { Person = o.Person, Items = new(o.Items), Note = o.Note, Stamp = o.Stamp, Round = o.Round, Confirmed = o.Confirmed };
+            var copy = new Order { Person = o.Person, OrderedBy = o.OrderedBy, Items = new(o.Items), Note = o.Note, Stamp = o.Stamp, Round = o.Round, Confirmed = o.Confirmed };
             if (PlaceOrder(copy) is { } err) State.Rejected[o.Stamp] = err;
         }
     }

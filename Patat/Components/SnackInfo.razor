@@ -59,7 +59,7 @@
         {
             try
             {
-                await using var m = await JS.InvokeAsync<IJSObjectReference>("import", "./patat-scan.js");
+                await using var m = await JS.InvokeAsync<IJSObjectReference>("import", "./patat-scan.js?v=4");
                 var json = await m.InvokeAsync<string>("lookup", b.Code);
                 using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrEmpty(json) ? "{}" : json);
                 string Get(string n) => doc.RootElement.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";

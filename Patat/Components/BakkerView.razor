@@ -86,6 +86,10 @@
             {
                 <li>
                     <b>@o.Person</b>
+                    @if (!string.IsNullOrWhiteSpace(o.OrderedBy) && !string.Equals(o.OrderedBy, o.Person, StringComparison.OrdinalIgnoreCase))
+                    {
+                        <small class="pt-muted">Besteld door @o.OrderedBy</small>
+                    }
                     <small class="pt-muted">@(o.Confirmed ? "✅ Bevestigd" : "⏳ Wacht op bevestiging (voorraad gereserveerd)")</small>
                     <span class="pt-items">
                         @foreach (var (id, n) in o.Items)
@@ -126,6 +130,10 @@
                 {
                     <li>
                         <b>@o.Person</b>
+                        @if (!string.IsNullOrWhiteSpace(o.OrderedBy) && !string.Equals(o.OrderedBy, o.Person, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <small class="pt-muted">Besteld door @o.OrderedBy</small>
+                        }
                         <span class="pt-items">
                             @foreach (var (id, n) in o.Items)
                             {

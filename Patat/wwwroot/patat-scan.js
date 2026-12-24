@@ -1,9 +1,41 @@
 // Barcode scanning with the camera. Uses the native BarcodeDetector when it supports EAN, otherwise a
 // WebAssembly (ZXing) ponyfill that also works on iPhone. Frames are copied to a canvas first, which is
-// far more reliable than detecting on the <video> element directly. Product names come from Open Food Facts.
+// far more reliable than detecting on the <video> element directly. Product data comes from Open Facts.
 let stream = null, timer = null, detector = null, busy = false;
 const canvas = document.createElement("canvas");
-const formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+const formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"];
+
+function validGtin(code) {
+    if (!/^\d{14}$/.test(code)) return false;
+    let sum = 0;
+    for (let i = code.length - 2, weight = 3; i >= 0; i--, weight = 4 - weight) sum += Number(code[i]) * weight;
+    return (10 - sum % 10) % 10 === Number(code.at(-1));
+}
+
+export function normalizeCode(raw) {
+    const value = String(raw ?? "").trim();
+    if (/^\d{8}$|^\d{12,14}$/.test(value)) return value;
+
+    try {
+        const url = new URL(value);
+        const path = decodeURIComponent(url.pathname).split("/");
+        for (let i = 0; i < path.length - 1; i++) {
+            if (path[i] === "01" && validGtin(path[i + 1])) return path[i + 1];
+        }
+        const queryGtin = url.searchParams.get("01");
+        if (queryGtin && validGtin(queryGtin)) return queryGtin;
+        return value;
+    } catch { }
+
+    const gs1 = value.replace(/^\]Q\d/, "");
+    const match = /^01(\d{14})/.exec(gs1);
+    return match && validGtin(match[1]) ? match[1] : value;
+}
+
+function lookupCode(raw) {
+    const code = normalizeCode(raw);
+    return /^\d{8}$|^\d{12,14}$/.test(code) ? code : "";
+}
 
 async function getDetector() {
     if (detector) return detector;
@@ -43,7 +75,7 @@ export async function start(video, ref) {
             if (code && stream) {
                 navigator.vibrate?.(80);
                 stop();
-                await ref.invokeMethodAsync("OnScan", code);
+                await ref.invokeMethodAsync("OnScan", normalizeCode(code));
             }
         } catch (e) {
             console.warn("Scannen mislukt", e);
@@ -61,9 +93,13 @@ export function stop() {
 // Returns JSON {label, text}: label = brand + product name, text = everything useful for matching a snack
 // (names, generic name, categories, quantity). Empty object when the product is unknown.
 export async function lookup(code) {
+    const productCode = lookupCode(code);
+    if (!productCode) return "{}";
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
     try {
         const fields = "product_name_nl,product_name,generic_name_nl,generic_name,brands,categories,quantity,product_quantity,serving_size,serving_quantity,number_of_units,nutriments,nutriscore_grade,image_front_small_url,image_small_url";
-        const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
+        const r = await fetch(`https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(productCode)}.json?product_type=all&fields=${fields}`, { signal: controller.signal });
         if (!r.ok) return "{}";
         const p = (await r.json()).product;
         if (!p) return "{}";
@@ -93,4 +129,5 @@ export async function lookup(code) {
             qty: p.quantity || ""
         });
     } catch { return "{}"; }
+    finally { clearTimeout(timeout); }
 }
