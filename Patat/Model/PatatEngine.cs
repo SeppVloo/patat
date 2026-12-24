@@ -79,6 +79,8 @@ public class PatatState
     public List<Snack> Snacks { get; set; } = [];
     public List<Order> Orders { get; set; } = [];
     public List<Batch> Batches { get; set; } = [];
+    /// <summary>Snack id -> amount to bake in this turn; missing entries mean the full confirmed amount.</summary>
+    public Dictionary<string, int> BakeCounts { get; set; } = [];
     /// <summary>Order stamp -> reason, so a remote device learns why its order was refused.</summary>
     public Dictionary<string, string> Rejected { get; set; } = [];
     /// <summary>Finished rounds of the last year.</summary>
@@ -264,22 +266,73 @@ public class PatatEngine
         State.Orders.Remove(old);
     }
 
-    /// <summary>New round: confirmed orders are saved to history; unconfirmed reservations are returned.</summary>
-    public void Finish()
+    /// <summary>Archives the chosen bake quantities and carries confirmed leftovers into the next baking turn.</summary>
+    public void FinishBakeTurn()
     {
-        var confirmed = State.Orders.Where(o => o.Confirmed).ToList();
-        if (confirmed.Count > 0)
+        var totals = Totals(confirmedOnly: true);
+        var toBake = totals.ToDictionary(
+            pair => pair.Key,
+            pair => Math.Clamp(State.BakeCounts.GetValueOrDefault(pair.Key, pair.Value), 0, pair.Value));
+        var bakedOrders = new List<Order>();
+
+        foreach (var order in State.Orders.Where(o => o.Confirmed).OrderBy(o => o.Time))
+        {
+            var bakedItems = new Dictionary<string, int>();
+            var remainingItems = new Dictionary<string, int>();
+            foreach (var (id, count) in order.Items)
+            {
+                var baked = Math.Min(count, toBake.GetValueOrDefault(id));
+                if (baked > 0) bakedItems[id] = baked;
+                if (count > baked) remainingItems[id] = count - baked;
+                toBake[id] = Math.Max(0, toBake.GetValueOrDefault(id) - baked);
+            }
+
+            if (bakedItems.Count > 0)
+                bakedOrders.Add(new Order
+                {
+                    Person = order.Person,
+                    OrderedBy = order.OrderedBy,
+                    Items = bakedItems,
+                    Note = order.Note,
+                    Stamp = order.Stamp,
+                    Round = State.Round,
+                    Confirmed = true,
+                    Time = order.Time,
+                });
+
+            order.Items = remainingItems;
+            order.Round = State.Round + 1;
+            if (remainingItems.Count > 0) order.Time = DateTime.UtcNow;
+        }
+
+        if (bakedOrders.Count > 0)
             State.History.Add(new Round
             {
-                Orders = confirmed,
+                Orders = bakedOrders,
                 Names = State.Snacks.ToDictionary(s => s.Id, s => s.Name),
             });
+
         foreach (var order in State.Orders.Where(o => !o.Confirmed).ToList()) Cancel(order.Person);
+        State.Orders.RemoveAll(o => o.Confirmed && o.Items.Count == 0);
         PruneHistory();
-        State.Orders.Clear();
         State.Batches.Clear();
+        State.BakeCounts.Clear();
         State.Rejected.Clear();
         State.Round++;
+    }
+
+    public int BakeCount(string snackId)
+    {
+        var total = Totals(confirmedOnly: true).GetValueOrDefault(snackId);
+        return Math.Clamp(State.BakeCounts.GetValueOrDefault(snackId, total), 0, total);
+    }
+
+    public void SetBakeCount(string snackId, int count)
+    {
+        var total = Totals(confirmedOnly: true).GetValueOrDefault(snackId);
+        count = Math.Clamp(count, 0, total);
+        if (count == total) State.BakeCounts.Remove(snackId);
+        else State.BakeCounts[snackId] = count;
     }
 
     public Dictionary<string, int> Totals(bool confirmedOnly = false)

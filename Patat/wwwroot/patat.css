@@ -62,6 +62,11 @@
 .pt-batches { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .pt-batch { background: var(--pt-surface); border-radius: var(--pt-radius); padding: 12px; border: 1px solid var(--pt-border); border-left: 4px solid var(--pt-border); display: flex; flex-direction: column; gap: 6px; }
 .pt-batch ul { margin: 0; padding-left: 18px; }
+.pt-batch ul.pt-batch-items { display: grid; gap: 6px; padding: 0; list-style: none; }
+.pt-batch-items li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pt-batch-items li > span { display: flex; align-items: center; gap: 4px; }
+.pt-batch-items label { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: .8rem; color: var(--pt-muted); }
+.pt-bake-count { width: 4.5rem; padding: 4px 6px; margin: 0; }
 .pt-batch.busy { border-left-color: var(--pt-primary); }
 .pt-batch.ready { border-left-color: var(--pt-danger); animation: pt-blink 1s infinite; }
 .pt-batch.done { border-left-color: var(--pt-ok); opacity: .7; }

@@ -31,15 +31,15 @@
         }
         @if (allDone && pendingCount == 0)
         {
-            <p class="pt-ok">🎉 Alles gebakken! Sluit de sessie af met <b>Sessie afsluiten</b>.</p>
+            <p class="pt-ok">🎉 Alle mandjes zijn afgevinkt. Rond het bakken af; @RemainingCount stuks blijven gereserveerd voor de volgende bakbeurt.</p>
         }
         else if (allDone)
         {
-            <p class="pt-muted">Alle bevestigde bestellingen zijn klaar. Controleer nog de @pendingCount onbevestigde reservering(en) voordat je afsluit.</p>
+            <p class="pt-muted">Alle mandjes zijn afgevinkt. Controleer nog de @pendingCount onbevestigde reservering(en) voordat je het bakken afrondt.</p>
         }
         else if (SessionReminderOrder is { } reminderOrder && DateTime.UtcNow - reminderOrder.Time >= TimeSpan.FromMinutes(30))
         {
-            <p class="pt-ok">⏰ De bestelling van @reminderOrder.Person staat al een halfuur open. Klaar met eten? Sluit de sessie af met de knop hieronder; je hoeft Start niet te gebruiken.</p>
+            <p class="pt-ok">⏰ De bestelling van @reminderOrder.Person staat al een halfuur open. Klaar met bakken? Rond het bakken af met de knop hieronder; je hoeft Start niet te gebruiken.</p>
         }
         <div class="pt-batches">
             @foreach (var b in plan)
@@ -50,10 +50,14 @@
                     <div class="pt-batch-head">
                         <b>@b.Title</b><span>@b.Minutes min</span>
                     </div>
-                    <ul>
+                    <ul class="pt-batch-items">
                         @foreach (var (s, n) in b.Items)
                         {
-                            <li><b>@n×</b> <SnackIcon Snack="s" Size="22" /> @s.Name</li>
+                            var bake = Engine.BakeCount(s.Id);
+                            <li>
+                                <span><b>@n×</b> <SnackIcon Snack="s" Size="22" /> @s.Name</span>
+                                <label>Nu bakken <input class="pt-input num pt-bake-count" type="number" min="0" max="@n" value="@bake" aria-label="Nu bakken: @s.Name" @onchange="e => SetBakeCount(s.Id, e.Value)" /> st.</label>
+                            </li>
                         }
                     </ul>
                     @if (st.Done)
@@ -114,14 +118,15 @@
                 <span class="pt-total">@(n)× <SnackIcon Snack="s" Size="20" /> @s?.Name</span>
             }
         </div>
-        <button class="pt-btn big" @onclick="Finish">🍽 Sessie afsluiten / nieuwe ronde</button>
+        <p class="pt-muted">Deze bakbeurt: @BakeCount stuks · hierna klaar: @RemainingCount stuks. Pas per snack aan hoeveel er nu in de frituur past.</p>
+        <button class="pt-btn big" @onclick="Finish">🍽 Bakbeurt afronden / rest bewaren</button>
     </div>
 }
 
 @if (Engine.State.History.Count > 0)
 {
     <details class="pt-card">
-        <summary><b>📜 Geschiedenis</b> <span class="pt-muted">(@Engine.State.History.Count rondes, laatste jaar)</span></summary>
+        <summary><b>📜 Geschiedenis</b> <span class="pt-muted">(@Engine.State.History.Count bakbeurten, laatste jaar)</span></summary>
         @foreach (var r in Engine.State.History.OrderByDescending(r => r.Time))
         {
             <h3>@r.Time.ToLocalTime().ToString("ddd d MMM yyyy HH:mm", Nl)</h3>
@@ -152,6 +157,8 @@
 	[Parameter] public Func<Task> Changed { get; set; } = () => Task.CompletedTask;
 
 	private int PendingCount => Engine.State.Orders.Count(o => !o.Confirmed);
+	private int BakeCount => Engine.Plan().Sum(b => b.Items.Sum(i => Engine.BakeCount(i.Snack.Id)));
+	private int RemainingCount => Engine.Totals(confirmedOnly: true).Values.Sum() - BakeCount;
 	private Order? SessionReminderOrder => Engine.State.Orders.Where(o => o.Confirmed).OrderBy(o => o.Time).FirstOrDefault();
 	private bool AllBatchesDone
 	{
@@ -221,14 +228,24 @@
 	private Task Done(Batch b) { b.Done = true; return Changed(); }
 	private Task Reset(Batch b) { _rang.Remove(b.Key); b.Done = false; b.StartedUtc = null; return Changed(); }
 	private async Task Cancel(string person) { if (!await JS.InvokeAsync<bool>("confirm", $"Bestelling van {person} verwijderen?")) return; Engine.Cancel(person); await Changed(); }
+	private async Task SetBakeCount(string snackId, object? value)
+	{
+		if (int.TryParse(value?.ToString(), out var count))
+		{
+			Engine.SetBakeCount(snackId, count);
+			await Changed();
+		}
+	}
+
 	private async Task Finish()
 	{
 		var pendingCount = Engine.State.Orders.Count(o => !o.Confirmed);
-		var prompt = pendingCount == 0
-			? "Sessie afsluiten en een nieuwe ronde starten? De bestellingen gaan naar de geschiedenis."
-			: $"Sessie afsluiten en een nieuwe ronde starten? Bevestigde bestellingen gaan naar de geschiedenis; {pendingCount} onbevestigde reservering(en) gaan terug naar de voorraad.";
+		var bakeCount = Engine.Plan().Sum(b => b.Items.Sum(i => Engine.BakeCount(i.Snack.Id)));
+		var remainingCount = Engine.Totals(confirmedOnly: true).Values.Sum() - bakeCount;
+		var prompt = $"Bakbeurt afronden? {bakeCount} stuks worden opgeslagen als gebakken; {remainingCount} bevestigde stuks blijven gereserveerd voor de volgende bakbeurt.";
+		if (pendingCount > 0) prompt += $" {pendingCount} onbevestigde reservering(en) gaan terug naar de voorraad.";
 		if (!await JS.InvokeAsync<bool>("confirm", prompt)) return;
-		Engine.Finish();
+		Engine.FinishBakeTurn();
 		await Changed();
 	}
 

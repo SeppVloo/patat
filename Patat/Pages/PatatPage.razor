@@ -446,7 +446,7 @@
 
     private void LoadDraft()
     {
-        // New round started by the baker: everybody starts again from zero.
+        // On a new round, reset the local edit state and load any confirmed leftovers for this person.
         if (_draftRound != _engine.State.Round) { _draftRound = _engine.State.Round; _draftTouched = false; }
         if (_pending is not null && _pending.Round != _engine.State.Round) { _pending = null; _ = SavePending(); }
         if (_draftTouched) return;
