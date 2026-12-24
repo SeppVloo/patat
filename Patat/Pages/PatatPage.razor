@@ -156,11 +156,7 @@
             <Help />
         }
     }
-    <footer class="pt-build" aria-label="Buildinformatie">
-        <span>v@BuildVersion</span>
-        <span>Git @BuildGitRevision</span>
-        <span>@BuildStatus</span>
-    </footer>
+    <BuildInfo Version="@BuildVersion" Revision="@BuildGitRevision" />
 </div>
 
 @code {
@@ -237,10 +233,9 @@
             var separator = BuildInformationalVersion.IndexOf('+');
             if (separator < 0) return "lokaal";
             var revision = BuildInformationalVersion[(separator + 1)..];
-            return revision.Length >= 7 && revision.Take(7).All(Uri.IsHexDigit) ? revision[..7] : "onbekend";
+            return revision.Length >= 7 && revision.All(Uri.IsHexDigit) ? revision : "onbekend";
         }
     }
-    private static string BuildStatus => BuildGitRevision == "lokaal" ? "lokale build" : "✓ build geslaagd";
 
     private string CurrentTab => (Tab ?? "").ToLowerInvariant();
     private string OrderNamesKey => KeyOrderNames + "." + _code.Trim().ToLowerInvariant();

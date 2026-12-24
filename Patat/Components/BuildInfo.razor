@@ -1,0 +1,95 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<footer class="pt-build" aria-label="Buildinformatie">
+    <a class="pt-build-version" href="@CommitUrl" target="_blank" rel="noopener noreferrer" title="Bekijk deze commit op GitHub">v@Version · @ShortRevision ↗</a>
+    <a class="pt-build-status @StatusClass" href="@RunUrl" target="_blank" rel="noopener noreferrer" aria-live="polite" title="@StatusTitle">
+        <span class="pt-build-dot" aria-hidden="true"></span>@StatusText
+    </a>
+    <a class="pt-build-badge" href="https://github.com/SeppVloo/patat/actions/workflows/pages.yml" target="_blank" rel="noopener noreferrer" aria-label="GitHub Actions buildstatus">
+        <img src="https://github.com/SeppVloo/patat/actions/workflows/pages.yml/badge.svg?branch=master" alt="GitHub Actions" loading="lazy" />
+    </a>
+</footer>
+
+@code {
+    [Parameter] public string Version { get; set; } = "onbekend";
+    [Parameter] public string Revision { get; set; } = "lokaal";
+
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<BuildInfo>? _self;
+    private int? _watchId;
+    private string? _runUrl;
+    private string? _status;
+    private string _statusDetail = "";
+
+    private string ShortRevision => Revision.Length > 7 && Revision.Take(7).All(Uri.IsHexDigit) ? Revision[..7] : Revision;
+    private string CommitUrl => Revision.Length >= 7 && Revision.All(Uri.IsHexDigit)
+        ? $"https://github.com/SeppVloo/patat/commit/{Revision}"
+        : "https://github.com/SeppVloo/patat";
+    private string RunUrl => _runUrl is not null && _runUrl.StartsWith("https://github.com/SeppVloo/patat/actions/runs/", StringComparison.Ordinal)
+        ? _runUrl
+        : "https://github.com/SeppVloo/patat/actions/workflows/pages.yml";
+    private string StatusClass => _status switch
+    {
+        "in_progress" or "queued" or "requested" or "waiting" or "pending" => "running",
+        "success" => "success",
+        "failure" or "timed_out" or "action_required" or "startup_failure" => "failure",
+        "cancelled" or "stale" or "skipped" or "neutral" => "neutral",
+        _ => "neutral",
+    };
+    private string StatusText => _status switch
+    {
+        "in_progress" => "Build draait",
+        "queued" or "requested" or "waiting" or "pending" => "Build wacht",
+        "success" => "Build geslaagd",
+        "failure" or "timed_out" or "action_required" or "startup_failure" => "Build mislukt",
+        "cancelled" => "Build geannuleerd",
+        "stale" or "skipped" => "Build overgeslagen",
+        "neutral" => "Build zonder resultaat",
+        "unavailable" => "Status niet beschikbaar",
+        _ => "GitHub-status ophalen…",
+    };
+    private string StatusTitle => string.IsNullOrWhiteSpace(_statusDetail)
+        ? "Bekijk de nieuwste GitHub Actions-build"
+        : $"GitHub-status: {_statusDetail}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./patat-build-status.js");
+            _self = DotNetObjectReference.Create(this);
+            _watchId = await _module.InvokeAsync<int>("startBuildStatus", _self);
+        }
+        catch (JSException ex)
+        {
+            _status = "unavailable";
+            _statusDetail = ex.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnBuildStatus(string status, string conclusion, string url, string detail)
+    {
+        _status = status == "completed" ? conclusion : status;
+        _runUrl = url;
+        _statusDetail = detail;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                if (_watchId.HasValue) await _module.InvokeVoidAsync("stopBuildStatus", _watchId.Value);
+                await _module.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+        }
+        _self?.Dispose();
+    }
+}
