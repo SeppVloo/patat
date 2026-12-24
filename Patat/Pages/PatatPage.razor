@@ -87,15 +87,16 @@
         else
         {
             <div class="pt-card">
-                <h2>Wat wil je, @_name?</h2>
+                <h2>Wat wil je, @OrderPersonLabel?</h2>
+                <label>Bestel voor <input class="pt-input" @bind="_orderFor" @bind:event="onchange" @bind:after="SelectOrderPerson" placeholder="Je naam of die van een gezinslid" maxlength="20" disabled="@(_pending is not null || _pendingCancel)" /></label>
                 @if (!_engine.State.Open)
                 {
                     <p class="pt-msg error">🔒 De bestellingen zijn gesloten.</p>
                 }
                 <div class="pt-snacks">
-                    @foreach (var s in _engine.Sorted(x => _engine.MaxFor(x.Id, _name) > 0))
+                    @foreach (var s in _engine.Sorted(x => _engine.MaxFor(x.Id, _orderFor) > 0))
                     {
-                        var max = _engine.MaxFor(s.Id, _name);
+                        var max = _engine.MaxFor(s.Id, _orderFor);
                         var n = _draft.GetValueOrDefault(s.Id);
                         <div class="pt-snack @(max == 0 ? "empty" : max - n <= 2 ? "low" : "")">
                             <span class="pt-emoji">
@@ -103,9 +104,9 @@
                                 <SnackInfo Snack="s" />
                             </span>
                             <span class="pt-name">@s.Name<small>@(max == 0 ? "op" : $"nog {max - n} over")</small></span>
-                            <button class="pt-round" @onclick="() => Change(s.Id, -1)" disabled="@(n == 0)">−</button>
+                            <button class="pt-round" @onclick="() => Change(s.Id, -1)" disabled="@(n == 0 || !CanOrderFor)">−</button>
                             <b class="pt-count" @key="(s.Id + n)">@n</b>
-                            <button class="pt-round" @onclick="() => Change(s.Id, 1)" disabled="@(n >= max || !_engine.State.Open)">+</button>
+                            <button class="pt-round" @onclick="() => Change(s.Id, 1)" disabled="@(n >= max || !_engine.State.Open || !CanOrderFor)">+</button>
                         </div>
                     }
                 </div>
@@ -115,8 +116,8 @@
                 }
                 <label>Opmerking (saus, extra zout…) <input class="pt-input" @bind="_note" maxlength="80" /></label>
                 <div class="pt-row">
-                    <button class="pt-btn big" @onclick="() => SendOrder(confirmed: true)" disabled="@(!_engine.State.Open || _draft.Values.Sum() == 0 || IsConfirmedOrder || _pending is not null || _pendingCancel)">@(IsConfirmedOrder ? "✅ Bestelling bevestigd" : "✅ Bestelling bevestigen")</button>
-                    @if (_engine.OrderOf(_name) is not null)
+                    <button class="pt-btn big" @onclick="() => SendOrder(confirmed: true)" disabled="@(!_engine.State.Open || !CanOrderFor || _draft.Values.Sum() == 0 || IsConfirmedOrder || _pending is not null || _pendingCancel)">@(IsConfirmedOrder ? "✅ Bestelling bevestigd" : "✅ Bestelling bevestigen")</button>
+                    @if (_engine.OrderOf(_orderFor) is not null)
                     {
                         <button class="pt-btn ghost" @onclick="CancelOrder">Annuleren</button>
                     }
@@ -125,15 +126,15 @@
                 {
                     <p class="pt-muted">📡 Versturen naar de snackbakker…</p>
                 }
-                else if (_engine.OrderOf(_name) is { } mine)
+                else if (_engine.OrderOf(_orderFor) is { } mine)
                 {
                     @if (mine.Confirmed)
                     {
-                        <p class="pt-ok">👍 Je bestelling is bevestigd: @Describe(mine)</p>
+                        <p class="pt-ok">👍 Bestelling voor @mine.Person bevestigd: @Describe(mine)</p>
                     }
                     else
                     {
-                        <p class="pt-muted">⏳ Je bestelling reserveert voorraad. Bevestig als je klaar bent: @Describe(mine)</p>
+                        <p class="pt-muted">⏳ Bestelling voor @mine.Person reserveert voorraad. Bevestig als je klaar bent: @Describe(mine)</p>
                     }
                     @switch (FryStatus(mine))
                     {
@@ -158,7 +159,7 @@
     private bool _dbOn, _dbSeen;
     private DotNetObjectReference<PatatPage>? _self;
     private bool _ready, _bakker, _hasState, _editSetup, _bakkerInput, _msgError, _pendingCancel, _draftTouched;
-    private string _name = "", _code = "", _nameInput = "", _codeInput = "", _note = "";
+    private string _name = "", _code = "", _nameInput = "", _codeInput = "", _note = "", _orderFor = "", _pendingCancelPerson = "";
     private string? _msg;
     private int _peers;
 	private bool _moveStock = true, _forceUpload;
@@ -209,24 +210,34 @@
     private Dictionary<string, int> _draft = [];
 
     private string CurrentTab => (Tab ?? "").ToLowerInvariant();
+    private string OrderPersonLabel => string.IsNullOrWhiteSpace(_orderFor) ? "iemand" : _orderFor;
+    private bool CanOrderFor => !string.IsNullOrWhiteSpace(_orderFor);
     private string StateKey => KeyState + "." + _code.Trim().ToLowerInvariant();
     private bool Connected => _bakker || _hasState;
     private string StatusText => (_dbOn ? "☁ " : "") + (_bakker ? $"👨‍🍳 Bakker · {_peers} verbonden" : _hasState ? "🟢 Verbonden" : string.IsNullOrWhiteSpace(_code) ? "⚪ Nog geen gezinscode" : "🔴 Niet verbonden");
 
     private Order? LastOrder() =>
-        _engine.OrderOf(_name) is null ? _engine.State.History.LastOrDefault(r => r.Orders.Any(o => o.Person == _name))?.Orders.Last(o => o.Person == _name) : null;
+        _engine.OrderOf(_orderFor) is null ? _engine.State.History.LastOrDefault(r => r.Orders.Any(o => string.Equals(o.Person, _orderFor, StringComparison.OrdinalIgnoreCase)))?.Orders.Last(o => string.Equals(o.Person, _orderFor, StringComparison.OrdinalIgnoreCase)) : null;
 
     private void Repeat(Order last)
     {
         foreach (var (id, count) in last.Items)
         {
-            var n = Math.Min(count, _engine.MaxFor(id, _name));
+            var n = Math.Min(count, _engine.MaxFor(id, _orderFor));
             if (n > 0) _draft[id] = n;
         }
         _note = last.Note;
         if (_draft.Count < last.Items.Count) Show("⚠ Niet alles is nog op voorraad; de rest staat erin.", true);
         _draftTouched = true;
         _ = AutoSend();
+    }
+
+    private void SelectOrderPerson()
+    {
+        _autoSend?.Cancel();
+        _orderFor = _orderFor.Trim();
+        _draftTouched = false;
+        LoadDraft();
     }
 
     /// <summary>Where the own order is in the fryer: "busy", "ready" or "" (not started).</summary>
@@ -245,7 +256,7 @@
     {
         if (!firstRender)
         {
-            var fry = !_bakker && _engine.OrderOf(_name) is { } mine ? FryStatus(mine) : "";
+            var fry = !_bakker && _engine.OrderOf(_orderFor) is { } mine ? FryStatus(mine) : "";
             if (fry != _lastFry)
             {
                 if (fry == "ready" && _lastFry != "") { try { await JS.InvokeVoidAsync("patatBeep", 3); await JS.InvokeVoidAsync("patatBuzz", 3); } catch (JSException) { } }
@@ -256,6 +267,7 @@
         _js = await JsGet<IJSObjectReference>(JS, "import", "./patat.js");
         _db = await JsGet<IJSObjectReference>(JS, "import", "./patat-db.js");
         _name = await JsGet<string?>(_js, "load", KeyName) ?? "";
+        _orderFor = _name;
         _code = await JsGet<string?>(_js, "load", KeyCode) ?? "";
         _bakker = await JsGet<string?>(_js, "load", KeyBakker) == "1";
         (_nameInput, _codeInput, _bakkerInput) = (_name, _code, _bakker);
@@ -267,6 +279,7 @@
         {
             try { _pending = System.Text.Json.JsonSerializer.Deserialize<Order>(pending, PatatEngine.Json); } catch (System.Text.Json.JsonException) { }
         }
+        if (_pending is not null) _orderFor = _pending.Person;
         LoadDraft();
         _self = DotNetObjectReference.Create(this);
 		await Connect();
@@ -322,6 +335,7 @@
         var oldCode = _code;
         if (move is not null) await JsVoid(_db, "closeFamily", oldCode);
         (_name, _code, _bakker) = (_nameInput.Trim(), _codeInput.Trim(), _bakkerInput);
+        _orderFor = _name;
         if (move is not null)
         {
             await JsVoid(_js, "save", StateKey, move);
@@ -349,15 +363,18 @@
         if (_draftRound != _engine.State.Round) { _draftRound = _engine.State.Round; _draftTouched = false; }
         if (_pending is not null && _pending.Round != _engine.State.Round) { _pending = null; _ = SavePending(); }
         if (_draftTouched) return;
-        var mine = _pending ?? _engine.OrderOf(_name);
+        var mine = _pending is { } pending && string.Equals(pending.Person, _orderFor, StringComparison.OrdinalIgnoreCase)
+            ? pending
+            : _engine.OrderOf(_orderFor);
         _draft = mine is null ? [] : new(mine.Items);
         _note = mine?.Note ?? "";
     }
 
     private void Change(string id, int delta)
     {
+        if (!CanOrderFor) return;
         _draftTouched = true;
-        var n = Math.Clamp(_draft.GetValueOrDefault(id) + delta, 0, _engine.MaxFor(id, _name));
+        var n = Math.Clamp(_draft.GetValueOrDefault(id) + delta, 0, _engine.MaxFor(id, _orderFor));
         if (n == 0) _draft.Remove(id); else _draft[id] = n;
         _ = AutoSend();
     }
@@ -372,7 +389,7 @@
         try { await Task.Delay(300, cts.Token); } catch (TaskCanceledException) { return; }
         if (!_engine.State.Open) return;
         if (_draft.Values.Sum() > 0) await SendOrder(confirmed: false, silent: true);
-        else if (_engine.OrderOf(_name) is not null || _pending is not null) await Withdraw();
+        else if (_engine.OrderOf(_orderFor) is not null || _pending is not null) await Withdraw();
         StateHasChanged();
     }
 
@@ -381,7 +398,8 @@
     private async Task SendOrder(bool confirmed, bool silent = false)
     {
         _autoSend?.Cancel();
-        var order = new Order { Person = _name, Items = new(_draft), Note = _note.Trim(), Stamp = Guid.NewGuid().ToString("N"), Round = _engine.State.Round, Confirmed = confirmed };
+        if (!CanOrderFor) { Show("Vul in voor wie je bestelt.", true); return; }
+        var order = new Order { Person = _orderFor.Trim(), Items = new(_draft), Note = _note.Trim(), Stamp = Guid.NewGuid().ToString("N"), Round = _engine.State.Round, Confirmed = confirmed };
         _draftTouched = false;
         var successMessage = confirmed ? "👍 Bestelling bevestigd!" : "⏳ Bestelling gereserveerd; bevestig als je klaar bent.";
         if (await Mutate(new { type = "order", json = System.Text.Json.JsonSerializer.Serialize(order, PatatEngine.Json) }, silent, successMessage)) return;
@@ -394,6 +412,7 @@
         }
         _pending = order;
         _pendingCancel = false;
+        _pendingCancelPerson = "";
         Show(null);
         await SavePending();
         await SendPending();
@@ -411,15 +430,16 @@
     {
         _autoSend?.Cancel();
         _draftTouched = false;
-        if (await Mutate(new { type = "cancel", person = _name }, silent: true)) return;
+        if (await Mutate(new { type = "cancel", person = _orderFor }, silent: true)) return;
         if (_bakker)
         {
-            _engine.Cancel(_name);
+            _engine.Cancel(_orderFor);
             await Publish();
             return;
         }
         _pending = null;
         _pendingCancel = true;
+        _pendingCancelPerson = _orderFor;
         await SavePending();
         await SendPending();
     }
@@ -436,6 +456,7 @@
         var state = doc.RootElement.GetProperty("state").GetString();
         _pending = null;
         _pendingCancel = false;
+        _pendingCancelPerson = "";
         await SavePending();
         if (!string.IsNullOrEmpty(state)) await TakeCloudState(state);
         if (!string.IsNullOrEmpty(error)) Show("❌ " + error, true);
@@ -503,10 +524,10 @@
     {
         if (_js is null) return;
         if (_pending is not null) await JsVoid(_js, "order", System.Text.Json.JsonSerializer.Serialize(_pending, PatatEngine.Json));
-        else if (_pendingCancel) await JsVoid(_js, "cancel", _name);
+        else if (_pendingCancel) await JsVoid(_js, "cancel", _pendingCancelPerson);
         if (!_dbOn) return;
         if (_pending is not null) await JsVoid(_db, "order", System.Text.Json.JsonSerializer.Serialize(_pending, PatatEngine.Json));
-        else if (_pendingCancel) await JsVoid(_db, "cancel", _name);
+        else if (_pendingCancel) await JsVoid(_db, "cancel", _pendingCancelPerson);
     }
 
     private async Task LoadState()
@@ -639,7 +660,7 @@
         await JsVoid(_db, "done", key);
     }
 
-    private bool IsConfirmedOrder => _engine.OrderOf(_name) is { Confirmed: true } order
+    private bool IsConfirmedOrder => _engine.OrderOf(_orderFor) is { Confirmed: true } order
         && order.Note == _note.Trim()
         && order.Items.Count == _draft.Count
         && order.Items.All(kv => _draft.GetValueOrDefault(kv.Key) == kv.Value);
@@ -688,7 +709,7 @@
                 Show("❌ " + why, true);
                 _pending = null;
             }
-            else if (_engine.OrderOf(_name)?.Stamp == _pending.Stamp)
+            else if (_engine.State.Orders.Any(order => order.Stamp == _pending.Stamp))
             {
                 Show(_pending.Confirmed ? "👍 Bestelling bevestigd door de snackbakker!" : "⏳ Bestelling gereserveerd; bevestig als je klaar bent.");
                 _pending = null;
@@ -698,7 +719,12 @@
         }
         else if (_pendingCancel)
         {
-            if (_engine.OrderOf(_name) is null) _pendingCancel = false; else await SendPending();
+            if (_engine.OrderOf(_pendingCancelPerson) is null)
+            {
+                _pendingCancel = false;
+                _pendingCancelPerson = "";
+            }
+            else await SendPending();
         }
         LoadDraft();
         StateHasChanged();

@@ -3,7 +3,7 @@
 > Houd dit document bij bij elke nieuwe of gewijzigde spec (incl. changelog), in dezelfde commit als de code.
 
 ## Overzicht
-- Gezinsapp om snacks bij de patat te bestellen. Iedereen bestelt op zijn **eigen apparaat**; de **snackbakker** ziet een overzicht en beheert de voorraad.
+- Gezinsapp om snacks bij de patat te bestellen. Iedereen kan op een eigen apparaat bestellen, of een gezinslid helpen bestellen vanaf hetzelfde apparaat; de **snackbakker** ziet een overzicht en beheert de voorraad.
 - Route `/` (bestellen), `/bakker` (bak-overzicht), `/voorraad` (voorraadbeheer).
 - Nederlandstalig, werkt op laptop, iPad en iPhone (installeerbaar als PWA). Gehost op GitHub Pages: https://patat.vloo.nl (geen eigen server).
 
@@ -25,7 +25,7 @@
 - Er hoort precies één snackbakker tegelijk te zijn. De bakkerrol hoort bij de **gezinscode**, niet bij een apparaat: iedereen met de code kan bakker worden en krijgt alle voorraad, codes en geschiedenis van die code. Een apparaat zonder eigen kopie publiceert niets voordat het de state uit de cloud of van een ander apparaat heeft (nooit de standaardlijst over echte data heen). Zonder online snackbakker kan niemand bestellen ("Wachten op de snackbakker…"), behalve in databasemodus: dan komen bestellingen in de inbox en verwerkt de bakker ze zodra hij de app opent.
 
 ## Regels
-- Eén bestelling per persoon (naam, hoofdletterongevoelig); opnieuw bestellen vervangt de vorige.
+- Eén bestelling per persoon (naam, hoofdletterongevoelig); opnieuw bestellen vervangt de vorige. Op een apparaat kan bij *Bestel voor* ook een gezinslid worden gekozen/getypt, zodat iemand zonder eigen apparaat een bestelling kan plaatsen; de apparaatgebruiker blijft de eigen identiteit voor synchronisatie.
 - Voorraad wordt bij bestellen meteen gereserveerd (afgetrokken) en bij annuleren teruggegeven. Meer bestellen dan voorraad kan niet (UI begrenst, engine weigert). Elke +/− wordt na 300 ms automatisch als niet-bevestigde reservering doorgegeven (terug naar 0 = annuleren), zodat niemand dezelfde voorraad kan bestellen. *Bestelling bevestigen* markeert de reservering als klaar; alleen bevestigde bestellingen tellen mee voor het bak-overzicht. Bestellingen uit oude opslag zijn al bevestigd.
 - Bestellen kan alleen als `Open` aan staat (schakelaar op het bak-scherm).
 - **Nieuwe ronde** wist bestellingen, mandjes en weigeringen en verhoogt `Round`; bevestigde bestellingen blijven als verbruikt van de voorraad af, onbevestigde reserveringen gaan terug naar de voorraad. Bestellingen dragen hun rondenummer; bestellingen uit een vorige ronde worden niet meer verstuurd of geaccepteerd en ieders formulier begint weer op 0. Als alle bevestigde mandjes klaar zijn, herinnert de bakkerweergave aan afsluiten. Onafhankelijk van timers verschijnt na 30 minuten met open bevestigde bestellingen ook een herinnering; afsluiten gebeurt nooit automatisch.
@@ -98,3 +98,4 @@
 - **Sneller en gelikter:** snelle start via cache, direct laatst bekende voorraad, snellere +/−, bijna-op-markering, *zelfde als vorige keer*, frituurstatus met piep voor bestellers, animaties en grotere touchknoppen.
 - **Sessies afsluiten:** na het afvinken van alle bevestigde mandjes verschijnt een herinnering. Ook zonder timers verschijnt na 30 minuten met open bevestigde bestellingen een waarschuwing; de knop *Sessie afsluiten / nieuwe ronde* blijft altijd zichtbaar en afsluiten vraagt bevestiging.
 - **App hervatten:** interne tabwissels gebruiken Blazor-navigatie en starten WebAssembly niet opnieuw. Mobiele besturingssystemen kunnen een lang geschorste app alsnog uit geheugen verwijderen; lokale state en service-worker-cache maken opnieuw openen sneller en herstellen data.
+- **Bestellen voor gezinslid:** bestelformulier heeft *Bestel voor*, standaard de eigen naam. Een andere naam vervangt diens bestaande bestelling en gebruikt die naam voor voorraadreservering, bevestiging en annuleren; apparaatgebruikersidentiteit/presence verandert niet.
